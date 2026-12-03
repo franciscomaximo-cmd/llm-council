@@ -14,6 +14,9 @@ from .council import run_full_council, generate_conversation_title, stage1_colle
 
 app = FastAPI(title="LLM Council API")
 
+# Running council tasks (see send_message_stream)
+_council_tasks = set()
+
 # Enable CORS for local development
 app.add_middleware(
     CORSMiddleware,
@@ -137,57 +140,55 @@ async def send_message_stream(conversation_id: str, request: SendMessageRequest)
     # Check if this is the first message
     is_first_message = len(conversation["messages"]) == 0
 
-    async def event_generator():
+    # The council runs in its own task and talks to the stream through a queue.
+    # If the page is reloaded or closed, Starlette cancels only the stream: the task
+    # carries on and saves the answer, which the page then picks up by polling.
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def run_council():
         try:
-            # Add user message
             storage.add_user_message(conversation_id, request.content)
 
-            # Start title generation in parallel (don't await yet)
-            title_task = None
+            # Title comes from the question's first words (no API call), so set it right away
             if is_first_message:
-                title_task = asyncio.create_task(generate_conversation_title(request.content))
+                title = await generate_conversation_title(request.content)
+                storage.update_conversation_title(conversation_id, title)
+                await queue.put({'type': 'title_complete', 'data': {'title': title}})
 
-            # Stage 1: Collect responses
-            yield f"data: {json.dumps({'type': 'stage1_start'})}\n\n"
+            await queue.put({'type': 'stage1_start'})
             stage1_results = await stage1_collect_responses(request.content)
-            yield f"data: {json.dumps({'type': 'stage1_complete', 'data': stage1_results})}\n\n"
+            await queue.put({'type': 'stage1_complete', 'data': stage1_results})
 
             # Fewer than 2 answers: skip Stage 2 and the chairman (saves requests on the free plan)
             stage3_result = incomplete_council_result(stage1_results)
             if stage3_result:
                 stage2_results = []
             else:
-                # Stage 2: Collect rankings
-                yield f"data: {json.dumps({'type': 'stage2_start'})}\n\n"
+                await queue.put({'type': 'stage2_start'})
                 stage2_results, label_to_model = await stage2_collect_rankings(request.content, stage1_results)
                 aggregate_rankings = calculate_aggregate_rankings(stage2_results, label_to_model)
-                yield f"data: {json.dumps({'type': 'stage2_complete', 'data': stage2_results, 'metadata': {'label_to_model': label_to_model, 'aggregate_rankings': aggregate_rankings}})}\n\n"
+                await queue.put({'type': 'stage2_complete', 'data': stage2_results, 'metadata': {'label_to_model': label_to_model, 'aggregate_rankings': aggregate_rankings}})
 
-                # Stage 3: Synthesize final answer
-                yield f"data: {json.dumps({'type': 'stage3_start'})}\n\n"
+                await queue.put({'type': 'stage3_start'})
                 stage3_result = await stage3_synthesize_final(request.content, stage1_results, stage2_results)
-            yield f"data: {json.dumps({'type': 'stage3_complete', 'data': stage3_result})}\n\n"
+            await queue.put({'type': 'stage3_complete', 'data': stage3_result})
 
-            # Wait for title generation if it was started
-            if title_task:
-                title = await title_task
-                storage.update_conversation_title(conversation_id, title)
-                yield f"data: {json.dumps({'type': 'title_complete', 'data': {'title': title}})}\n\n"
-
-            # Save complete assistant message
-            storage.add_assistant_message(
-                conversation_id,
-                stage1_results,
-                stage2_results,
-                stage3_result
-            )
-
-            # Send completion event
-            yield f"data: {json.dumps({'type': 'complete'})}\n\n"
+            storage.add_assistant_message(conversation_id, stage1_results, stage2_results, stage3_result)
+            await queue.put({'type': 'complete'})
 
         except Exception as e:
-            # Send error event
-            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+            print(f"Council run failed for conversation {conversation_id}: {e!r}")
+            await queue.put({'type': 'error', 'message': str(e)})
+        finally:
+            await queue.put(None)  # end of stream
+
+    task = asyncio.create_task(run_council())
+    _council_tasks.add(task)  # keep a reference so the task is not garbage-collected mid-run
+    task.add_done_callback(_council_tasks.discard)
+
+    async def event_generator():
+        while (event := await queue.get()) is not None:
+            yield f"data: {json.dumps(event)}\n\n"
 
     return StreamingResponse(
         event_generator(),

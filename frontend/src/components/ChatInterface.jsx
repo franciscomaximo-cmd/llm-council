@@ -9,6 +9,7 @@ export default function ChatInterface({
   conversation,
   onSendMessage,
   isLoading,
+  pendingStatus,
 }) {
   const [input, setInput] = useState('');
   const messagesEndRef = useRef(null);
@@ -117,6 +118,18 @@ export default function ChatInterface({
               )}
             </div>
           ))
+        )}
+
+        {pendingStatus === 'waiting' && (
+          <div className="loading-indicator" role="status">
+            <div className="spinner"></div>
+            <span>O conselho ainda está a trabalhar nesta pergunta… A resposta aparece aqui quando estiver pronta.</span>
+          </div>
+        )}
+        {pendingStatus === 'timeout' && (
+          <div className="council-incomplete" role="status">
+            A resposta não chegou. Cria uma nova conversa para tentar de novo.
+          </div>
         )}
 
         {isLoading && (

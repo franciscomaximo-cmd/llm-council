@@ -2,7 +2,7 @@
 
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
 from pathlib import Path
 from .config import DATA_DIR
@@ -121,7 +121,9 @@ def add_user_message(conversation_id: str, content: str):
 
     conversation["messages"].append({
         "role": "user",
-        "content": content
+        "content": content,
+        # UTC with offset, so the browser can tell how long the council has been working on it
+        "created_at": datetime.now(timezone.utc).isoformat()
     })
 
     save_conversation(conversation)
