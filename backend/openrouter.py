@@ -48,6 +48,10 @@ async def query_model(
                 'reasoning_details': message.get('reasoning_details')
             }
 
+    except httpx.HTTPStatusError as e:
+        # OpenRouter's JSON body says who imposed the limit (account vs. upstream provider)
+        print(f"Error querying model {model}: {e}\nResponse body: {e.response.text}")
+        return None
     except Exception as e:
         print(f"Error querying model {model}: {e}")
         return None

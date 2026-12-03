@@ -1,8 +1,28 @@
 """3-stage LLM Council orchestration."""
 
-from typing import List, Dict, Any, Tuple
+import asyncio
+from typing import List, Dict, Any, Tuple, Optional
 from .openrouter import query_models_parallel, query_model
-from .config import COUNCIL_MODELS, CHAIRMAN_MODEL
+from .config import COUNCIL_MODELS, CHAIRMAN_MODEL, FALLBACK_MODEL
+
+
+def fallback_label(failed_model: str) -> str:
+    """Display name for a fallback answer; only one '/' so the UI's split('/')[1] keeps the note."""
+    return f"{FALLBACK_MODEL} [reserva de {failed_model.split('/')[-1]}]"
+
+
+async def query_council(messages: List[Dict[str, str]]) -> Dict[str, Optional[Dict[str, Any]]]:
+    """Query all council models; each failed one is retried once with FALLBACK_MODEL."""
+    responses = await query_models_parallel(COUNCIL_MODELS, messages)
+    failed = [m for m, r in responses.items() if r is None and m != FALLBACK_MODEL]
+    retries = dict(zip(failed, await asyncio.gather(
+        *(query_model(FALLBACK_MODEL, messages) for m in failed)
+    )))
+    # Keep the original order; a model whose fallback also failed stays None (skipped by callers)
+    return {
+        (fallback_label(m) if retries.get(m) else m): (retries.get(m) or r)
+        for m, r in responses.items()
+    }
 
 
 async def stage1_collect_responses(user_query: str) -> List[Dict[str, Any]]:
@@ -18,7 +38,7 @@ async def stage1_collect_responses(user_query: str) -> List[Dict[str, Any]]:
     messages = [{"role": "user", "content": user_query}]
 
     # Query all models in parallel
-    responses = await query_models_parallel(COUNCIL_MODELS, messages)
+    responses = await query_council(messages)
 
     # Format results
     stage1_results = []
@@ -95,7 +115,7 @@ Now provide your evaluation and ranking:"""
     messages = [{"role": "user", "content": ranking_prompt}]
 
     # Get rankings from all council models in parallel
-    responses = await query_models_parallel(COUNCIL_MODELS, messages)
+    responses = await query_council(messages)
 
     # Format results
     stage2_results = []
@@ -257,34 +277,10 @@ def calculate_aggregate_rankings(
 
 async def generate_conversation_title(user_query: str) -> str:
     """
-    Generate a short title for a conversation based on the first user message.
-
-    Args:
-        user_query: The first user message
-
-    Returns:
-        A short title (3-5 words)
+    Title from the first words of the first user message (no API call: free plan has 50 requests/day).
+    Kept async because main.py awaits it / runs it as a task.
     """
-    title_prompt = f"""Generate a very short title (3-5 words maximum) that summarizes the following question.
-The title should be concise and descriptive. Do not use quotes or punctuation in the title.
-
-Question: {user_query}
-
-Title:"""
-
-    messages = [{"role": "user", "content": title_prompt}]
-
-    # Use gemini-2.5-flash for title generation (fast and cheap)
-    response = await query_model("google/gemini-2.5-flash", messages, timeout=30.0)
-
-    if response is None:
-        # Fallback to a generic title
-        return "New Conversation"
-
-    title = response.get('content', 'New Conversation').strip()
-
-    # Clean up the title - remove quotes, limit length
-    title = title.strip('"\'')
+    title = " ".join(user_query.split()[:6]) or "New Conversation"
 
     # Truncate if too long
     if len(title) > 50:
