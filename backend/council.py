@@ -1,63 +1,77 @@
-"""3-stage LLM Council orchestration."""
+"""3-stage LLM Council orchestration, adapted to personal and project decisions."""
 
 import asyncio
-from typing import List, Dict, Any, Tuple, Optional
-from .openrouter import query_models_parallel, query_model
-from .config import COUNCIL_MODELS, CHAIRMAN_MODEL, FALLBACK_MODEL
+import re
+from collections import defaultdict
+from typing import List, Dict, Any, Tuple, Optional, Callable
+from .openrouter import query_model
+from .config import COUNCIL, ROLES, CHAIRMAN_MODEL, FALLBACK_MODEL
 
-
-def fallback_label(failed_model: str) -> str:
-    """Display name for a fallback answer; only one '/' so the UI's split('/')[1] keeps the note."""
-    return f"{FALLBACK_MODEL} [reserva de {failed_model.split('/')[-1]}]"
-
+# Fail at startup, not mid-question, if config.py has a typo in a role name
+_council_roles = [role for _, role in COUNCIL]
+assert all(r in ROLES for r in _council_roles), f"Papel desconhecido no COUNCIL: {_council_roles}"
+assert len(set(_council_roles)) == len(_council_roles), "Cada papel só pode aparecer uma vez no COUNCIL"
 
 FALLBACK_DELAY_SECONDS = 2  # free providers answered 429 with Retry-After: 1
 
 # Below this many Stage 1 answers there is nothing to compare: skip Stage 2 and the chairman
 MIN_COUNCIL_RESPONSES = 2
 
+# Shared by the system prompt of all three stages
+LANGUAGE_INSTRUCTION = """Responde SEMPRE em português de Portugal (pt-PT), nunca em português do Brasil, mesmo que a pergunta esteja noutra língua.
+Trata a pessoa por "tu". Usa as formas de Portugal, por exemplo:
+- "estás a fazer", não "está fazendo" (usa "a + infinitivo", nunca o gerúndio brasileiro)
+- "aprendizagem", não "aprendizado"
+- "equipa", não "time"; "ecrã", não "tela"; "telemóvel", não "celular"
+- "utilizador", não "usuário"; "ficheiro", não "arquivo"; "facto", não "fato"
+- "registar", não "registrar"; "contacto", não "contato"; "autocarro", não "ônibus"
+"""
 
-async def query_council(messages: List[Dict[str, str]]) -> Dict[str, Optional[Dict[str, Any]]]:
-    """Query all council models; each failed one is retried once with FALLBACK_MODEL."""
-    responses = await query_models_parallel(COUNCIL_MODELS, messages)
-    failed = [m for m, r in responses.items() if r is None and m != FALLBACK_MODEL]
-    # One at a time, after a pause: parallel fallbacks hit the shared free pool together and all got 429
-    retries = {}
-    for m in failed:
-        await asyncio.sleep(FALLBACK_DELAY_SECONDS)
-        retries[m] = await query_model(FALLBACK_MODEL, messages)
-    # Keep the original order; a model whose fallback also failed stays None (skipped by callers)
-    return {
-        (fallback_label(m) if retries.get(m) else m): (retries.get(m) or r)
-        for m, r in responses.items()
-    }
+
+def display_name(role: str, model: str, replaced: Optional[str] = None) -> str:
+    """Name shown in the UI and to the chairman. No '/' so the UI's split('/')[1] keeps it whole."""
+    name = f"{role} · {model.split('/')[-1]}"
+    return f"{name} [reserva de {replaced.split('/')[-1]}]" if replaced else name
+
+
+async def query_council(build_messages: Callable[[str], List[Dict[str, str]]]) -> List[Dict[str, Any]]:
+    """
+    Query every council member with the messages for its role.
+    A member that fails is retried once with FALLBACK_MODEL, which inherits its role.
+    Returns [{'role', 'model' (display name), 'content'}] for the members that answered, in COUNCIL order.
+    """
+    responses = await asyncio.gather(*(query_model(m, build_messages(r)) for m, r in COUNCIL))
+    results = []
+    for (model, role), response in zip(COUNCIL, responses):
+        name = display_name(role, model)
+        if response is None and model != FALLBACK_MODEL:
+            # One at a time, after a pause: parallel fallbacks hit the shared free pool together and all got 429
+            await asyncio.sleep(FALLBACK_DELAY_SECONDS)
+            response = await query_model(FALLBACK_MODEL, build_messages(role))
+            name = display_name(role, FALLBACK_MODEL, replaced=model)
+        if response is not None:
+            results.append({"role": role, "model": name, "content": response.get('content') or ''})
+    return results
 
 
 async def stage1_collect_responses(user_query: str) -> List[Dict[str, Any]]:
     """
-    Stage 1: Collect individual responses from all council models.
-
-    Args:
-        user_query: The user's question
+    Stage 1: each council member answers from its fixed role.
 
     Returns:
-        List of dicts with 'model' and 'response' keys
+        List of dicts with 'role', 'model' and 'response' keys
     """
-    messages = [{"role": "user", "content": user_query}]
+    def build(role: str) -> List[Dict[str, str]]:
+        system = f"""{LANGUAGE_INSTRUCTION}
+És o conselheiro "{role}" de um conselho que ajuda uma pessoa a tomar decisões pessoais e de projetos.
+O teu papel: {ROLES[role]['foco']}
+Mantém-te no teu papel: os outros conselheiros cobrem os outros ângulos. Sê direto e concreto."""
+        return [{"role": "system", "content": system}, {"role": "user", "content": user_query}]
 
-    # Query all models in parallel
-    responses = await query_council(messages)
-
-    # Format results
-    stage1_results = []
-    for model, response in responses.items():
-        if response is not None:  # Only include successful responses
-            stage1_results.append({
-                "model": model,
-                "response": response.get('content', '')
-            })
-
-    return stage1_results
+    return [
+        {"role": r["role"], "model": r["model"], "response": r["content"]}
+        for r in await query_council(build)
+    ]
 
 
 async def stage2_collect_rankings(
@@ -65,79 +79,77 @@ async def stage2_collect_rankings(
     stage1_results: List[Dict[str, Any]]
 ) -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
     """
-    Stage 2: Each model ranks the anonymized responses.
-
-    Args:
-        user_query: The original user query
-        stage1_results: Results from Stage 1
+    Stage 2: each member reviews the anonymized answers, judging usefulness within each answer's role.
+    Models stay anonymous; roles are shown, so a reviewer can recognise its own answer (accepted trade-off).
 
     Returns:
         Tuple of (rankings list, label_to_model mapping)
     """
-    # Create anonymized labels for responses (Response A, Response B, etc.)
-    labels = [chr(65 + i) for i in range(len(stage1_results))]  # A, B, C, ...
+    labels = [f"Resposta {chr(65 + i)}" for i in range(len(stage1_results))]  # Resposta A, B, C...
+    label_to_model = {label: result['model'] for label, result in zip(labels, stage1_results)}
 
-    # Create mapping from label to model name
-    label_to_model = {
-        f"Response {label}": result['model']
+    responses_text = "\n\n".join(
+        f"{label} (papel: {result['role']}; o que se espera deste papel: {ROLES[result['role']]['criterio']}):\n{result['response']}"
         for label, result in zip(labels, stage1_results)
-    }
+    )
+    example = "\n".join(f"{i}. {label}" for i, label in enumerate(labels, start=1))
 
-    # Build the ranking prompt
-    responses_text = "\n\n".join([
-        f"Response {label}:\n{result['response']}"
-        for label, result in zip(labels, stage1_results)
-    ])
+    ranking_prompt = f"""A pessoa pediu ajuda com esta decisão:
 
-    ranking_prompt = f"""You are evaluating different responses to the following question:
+{user_query}
 
-Question: {user_query}
-
-Here are the responses from different models (anonymized):
+Cada conselheiro respondeu a partir de um papel fixo. Estas são as respostas (anónimas):
 
 {responses_text}
 
-Your task:
-1. First, evaluate each response individually. For each response, explain what it does well and what it does poorly.
-2. Then, at the very end of your response, provide a final ranking.
+A tua tarefa:
+1. Avalia cada resposta pela UTILIDADE DENTRO DO SEU PAPEL: cumpre bem o que se espera desse papel e ajuda a pessoa a decidir? NÃO avalies se concordas com ela: um bom Contrarian é pessimista de propósito, um bom Expansionist é otimista de propósito.
+2. Para cada resposta, diz em poucas linhas o que é útil e o que falta.
+3. No fim, dá a classificação final.
 
-IMPORTANT: Your final ranking MUST be formatted EXACTLY as follows:
-- Start with the line "FINAL RANKING:" (all caps, with colon)
-- Then list the responses from best to worst as a numbered list
-- Each line should be: number, period, space, then ONLY the response label (e.g., "1. Response A")
-- Do not add any other text or explanations in the ranking section
+IMPORTANTE: a classificação final TEM de seguir EXATAMENTE este formato:
+- Uma linha só com "CLASSIFICAÇÃO FINAL:" (maiúsculas, com dois pontos)
+- Depois, as respostas da mais útil para a menos útil, numa lista numerada
+- Cada linha: número, ponto, espaço e APENAS o rótulo (ex.: "1. Resposta A")
+- Nada de texto depois da classificação
 
-Example of the correct format for your ENTIRE response:
+Exemplo do formato da secção final:
 
-Response A provides good detail on X but misses Y...
-Response B is accurate but lacks depth on Z...
-Response C offers the most comprehensive answer...
+CLASSIFICAÇÃO FINAL:
+{example}"""
 
-FINAL RANKING:
-1. Response C
-2. Response A
-3. Response B
+    def build(role: str) -> List[Dict[str, str]]:
+        system = f"""{LANGUAGE_INSTRUCTION}
+És o conselheiro "{role}" de um conselho de decisões. Agora fazes a revisão cruzada das respostas do conselho, de forma justa, incluindo a tua."""
+        return [{"role": "system", "content": system}, {"role": "user", "content": ranking_prompt}]
 
-Now provide your evaluation and ranking:"""
-
-    messages = [{"role": "user", "content": ranking_prompt}]
-
-    # Get rankings from all council models in parallel
-    responses = await query_council(messages)
-
-    # Format results
     stage2_results = []
-    for model, response in responses.items():
-        if response is not None:
-            full_text = response.get('content', '')
-            parsed = parse_ranking_from_text(full_text)
-            stage2_results.append({
-                "model": model,
-                "ranking": full_text,
-                "parsed_ranking": parsed
-            })
-
+    for r in await query_council(build):
+        stage2_results.append({
+            "role": r["role"],
+            "model": r["model"],
+            "ranking": r["content"],
+            "parsed_ranking": parse_ranking_from_text(r["content"]),
+        })
     return stage2_results, label_to_model
+
+
+CHAIRMAN_SYSTEM = f"""{LANGUAGE_INSTRUCTION}
+És o Chairman de um conselho que ajuda uma pessoa a tomar decisões pessoais e de projetos.
+Recebes as respostas dos conselheiros (cada um com um papel fixo) e a revisão cruzada que fizeram entre si.
+Dá o teu veredicto final com EXATAMENTE estas quatro secções, por esta ordem:
+
+## Veredicto
+A decisão que recomendas, em uma ou duas frases, sem rodeios.
+
+## Onde os conselheiros discordaram
+Para cada divergência real: o que defendia cada papel, de que lado ficas e porquê. Se não houve divergências relevantes, diz isso.
+
+## Próximos passos
+Ações concretas, numeradas e por ordem. O passo 1 tem de ser possível fazer na segunda-feira de manhã.
+
+## O que vigiar
+Os sinais concretos de que a decisão está a correr mal e quando reconsiderar."""
 
 
 async def stage3_synthesize_final(
@@ -146,94 +158,64 @@ async def stage3_synthesize_final(
     stage2_results: List[Dict[str, Any]]
 ) -> Dict[str, Any]:
     """
-    Stage 3: Chairman synthesizes final response.
-
-    Args:
-        user_query: The original user query
-        stage1_results: Individual model responses from Stage 1
-        stage2_results: Rankings from Stage 2
+    Stage 3: the chairman gives a verdict, next steps and where the advisers disagreed.
 
     Returns:
         Dict with 'model' and 'response' keys
     """
-    # Build comprehensive context for chairman
-    stage1_text = "\n\n".join([
-        f"Model: {result['model']}\nResponse: {result['response']}"
+    stage1_text = "\n\n".join(
+        f"Conselheiro: {result['model']}\nResposta:\n{result['response']}"
         for result in stage1_results
-    ])
-
-    stage2_text = "\n\n".join([
-        f"Model: {result['model']}\nRanking: {result['ranking']}"
+    )
+    stage2_text = "\n\n".join(
+        f"Avaliador: {result['model']}\nAvaliação:\n{result['ranking']}"
         for result in stage2_results
-    ])
+    )
 
-    chairman_prompt = f"""You are the Chairman of an LLM Council. Multiple AI models have provided responses to a user's question, and then ranked each other's responses.
+    chairman_prompt = f"""Decisão da pessoa:
+{user_query}
 
-Original Question: {user_query}
-
-STAGE 1 - Individual Responses:
+FASE 1 - Respostas dos conselheiros:
 {stage1_text}
 
-STAGE 2 - Peer Rankings:
+FASE 2 - Revisão cruzada (as respostas foram avaliadas de forma anónima, como "Resposta A, B, C" pela ordem acima):
 {stage2_text}
 
-Your task as Chairman is to synthesize all of this information into a single, comprehensive, accurate answer to the user's original question. Consider:
-- The individual responses and their insights
-- The peer rankings and what they reveal about response quality
-- Any patterns of agreement or disagreement
+Dá agora o teu veredicto com as quatro secções pedidas."""
 
-Provide a clear, well-reasoned final answer that represents the council's collective wisdom:"""
-
-    messages = [{"role": "user", "content": chairman_prompt}]
-
-    # Query the chairman model
+    messages = [
+        {"role": "system", "content": CHAIRMAN_SYSTEM},
+        {"role": "user", "content": chairman_prompt},
+    ]
     response = await query_model(CHAIRMAN_MODEL, messages)
 
     if response is None:
-        # Fallback if chairman fails
         return {
             "model": CHAIRMAN_MODEL,
-            "response": "Error: Unable to generate final synthesis."
+            "response": "Erro: o Chairman não conseguiu gerar o veredicto. Tenta de novo dentro de alguns minutos."
         }
 
     return {
         "model": CHAIRMAN_MODEL,
-        "response": response.get('content', '')
+        "response": response.get('content') or ''
     }
+
+
+# Accepts the current Portuguese format and the original English one (older saved conversations)
+_HEADER_RE = re.compile(r'(?:CLASSIFICA[ÇC][ÃA]O FINAL|FINAL RANKING)\s*:', re.IGNORECASE)
+_LABEL_RE = re.compile(r'\b(?:Resposta|Response) ([A-Z])\b')
 
 
 def parse_ranking_from_text(ranking_text: str) -> List[str]:
     """
-    Parse the FINAL RANKING section from the model's response.
-
-    Args:
-        ranking_text: The full text response from the model
-
-    Returns:
-        List of response labels in ranked order
+    Parse the final ranking section into labels normalised to "Resposta X", in ranked order.
     """
-    import re
-
-    # Look for "FINAL RANKING:" section
-    if "FINAL RANKING:" in ranking_text:
-        # Extract everything after "FINAL RANKING:"
-        parts = ranking_text.split("FINAL RANKING:")
-        if len(parts) >= 2:
-            ranking_section = parts[1]
-            # Try to extract numbered list format (e.g., "1. Response A")
-            # This pattern looks for: number, period, optional space, "Response X"
-            numbered_matches = re.findall(r'\d+\.\s*Response [A-Z]', ranking_section)
-            if numbered_matches:
-                # Extract just the "Response X" part
-                return [re.search(r'Response [A-Z]', m).group() for m in numbered_matches]
-
-            # Fallback: Extract all "Response X" patterns in order
-            matches = re.findall(r'Response [A-Z]', ranking_section)
-            return matches
-
-    # Fallback: try to find any "Response X" patterns in order
-    matches = re.findall(r'Response [A-Z]', ranking_text)
-    return matches
+    parts = _HEADER_RE.split(ranking_text)
+    # Text after the last header, if any; otherwise the whole text as a fallback
+    section = parts[-1] if len(parts) > 1 else ranking_text
+    numbered = re.findall(r'\d+\.\s*\**\s*(?:Resposta|Response) ([A-Z])\b', section)
+    letters = numbered or _LABEL_RE.findall(section)
+    return [f"Resposta {letter}" for letter in letters]
 
 
 def calculate_aggregate_rankings(
@@ -241,45 +223,24 @@ def calculate_aggregate_rankings(
     label_to_model: Dict[str, str]
 ) -> List[Dict[str, Any]]:
     """
-    Calculate aggregate rankings across all models.
-
-    Args:
-        stage2_results: Rankings from each model
-        label_to_model: Mapping from anonymous labels to model names
-
-    Returns:
-        List of dicts with model name and average rank, sorted best to worst
+    Average rank position of each answer across all reviews, sorted best to worst.
     """
-    from collections import defaultdict
-
-    # Track positions for each model
     model_positions = defaultdict(list)
 
     for ranking in stage2_results:
-        ranking_text = ranking['ranking']
-
-        # Parse the ranking from the structured format
-        parsed_ranking = parse_ranking_from_text(ranking_text)
-
-        for position, label in enumerate(parsed_ranking, start=1):
+        for position, label in enumerate(parse_ranking_from_text(ranking['ranking']), start=1):
             if label in label_to_model:
-                model_name = label_to_model[label]
-                model_positions[model_name].append(position)
+                model_positions[label_to_model[label]].append(position)
 
-    # Calculate average position for each model
-    aggregate = []
-    for model, positions in model_positions.items():
-        if positions:
-            avg_rank = sum(positions) / len(positions)
-            aggregate.append({
-                "model": model,
-                "average_rank": round(avg_rank, 2),
-                "rankings_count": len(positions)
-            })
-
-    # Sort by average rank (lower is better)
+    aggregate = [
+        {
+            "model": model,
+            "average_rank": round(sum(positions) / len(positions), 2),
+            "rankings_count": len(positions)
+        }
+        for model, positions in model_positions.items() if positions
+    ]
     aggregate.sort(key=lambda x: x['average_rank'])
-
     return aggregate
 
 
@@ -288,7 +249,7 @@ async def generate_conversation_title(user_query: str) -> str:
     Title from the first words of the first user message (no API call: free plan has 50 requests/day).
     Kept async because main.py awaits it / runs it as a task.
     """
-    title = " ".join(user_query.split()[:6]) or "New Conversation"
+    title = " ".join(user_query.split()[:6]) or "Nova conversa"
 
     # Truncate if too long
     if len(title) > 50:
@@ -306,8 +267,8 @@ def incomplete_council_result(stage1_results: List[Dict[str, Any]]) -> Optional[
         return None
     if not stage1_results:
         return {
-            "model": "error",
-            "response": "All models failed to respond. Please try again.",
+            "model": "erro",
+            "response": "Nenhum conselheiro conseguiu responder. Tenta de novo dentro de alguns minutos.",
             "council_incomplete": True,
         }
     return {
@@ -321,13 +282,9 @@ async def run_full_council(user_query: str) -> Tuple[List, List, Dict, Dict]:
     """
     Run the complete 3-stage council process.
 
-    Args:
-        user_query: The user's question
-
     Returns:
         Tuple of (stage1_results, stage2_results, stage3_result, metadata)
     """
-    # Stage 1: Collect individual responses
     stage1_results = await stage1_collect_responses(user_query)
 
     # Fewer than 2 answers: no peer review, no synthesis
@@ -335,23 +292,13 @@ async def run_full_council(user_query: str) -> Tuple[List, List, Dict, Dict]:
     if incomplete:
         return stage1_results, [], incomplete, {}
 
-    # Stage 2: Collect rankings
     stage2_results, label_to_model = await stage2_collect_rankings(user_query, stage1_results)
-
-    # Calculate aggregate rankings
     aggregate_rankings = calculate_aggregate_rankings(stage2_results, label_to_model)
 
-    # Stage 3: Synthesize final answer
-    stage3_result = await stage3_synthesize_final(
-        user_query,
-        stage1_results,
-        stage2_results
-    )
+    stage3_result = await stage3_synthesize_final(user_query, stage1_results, stage2_results)
 
-    # Prepare metadata
     metadata = {
         "label_to_model": label_to_model,
         "aggregate_rankings": aggregate_rankings
     }
-
     return stage1_results, stage2_results, stage3_result, metadata

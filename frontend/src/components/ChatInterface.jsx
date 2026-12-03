@@ -41,8 +41,8 @@ export default function ChatInterface({
     return (
       <div className="chat-interface">
         <div className="empty-state">
-          <h2>Welcome to LLM Council</h2>
-          <p>Create a new conversation to get started</p>
+          <h2>Conselho de LLMs</h2>
+          <p>Cria uma nova conversa para começar</p>
         </div>
       </div>
     );
@@ -53,15 +53,15 @@ export default function ChatInterface({
       <div className="messages-container">
         {conversation.messages.length === 0 ? (
           <div className="empty-state">
-            <h2>Start a conversation</h2>
-            <p>Ask a question to consult the LLM Council</p>
+            <h2>Que decisão tens em mãos?</h2>
+            <p>Descreve uma decisão pessoal ou de um projeto. O Contrarian, o Expansionist e o Executor analisam-na e o Chairman dá o veredicto.</p>
           </div>
         ) : (
           conversation.messages.map((msg, index) => (
             <div key={index} className="message-group">
               {msg.role === 'user' ? (
                 <div className="user-message">
-                  <div className="message-label">You</div>
+                  <div className="message-label">Tu</div>
                   <div className="message-content">
                     <div className="markdown-content">
                       <ReactMarkdown>{msg.content}</ReactMarkdown>
@@ -70,13 +70,13 @@ export default function ChatInterface({
                 </div>
               ) : (
                 <div className="assistant-message">
-                  <div className="message-label">LLM Council</div>
+                  <div className="message-label">Conselho</div>
 
                   {/* Stage 1 */}
                   {msg.loading?.stage1 && (
                     <div className="stage-loading">
                       <div className="spinner"></div>
-                      <span>Running Stage 1: Collecting individual responses...</span>
+                      <span>Fase 1: os conselheiros estão a analisar a decisão...</span>
                     </div>
                   )}
                   {msg.stage1 && <Stage1 responses={msg.stage1} />}
@@ -85,7 +85,7 @@ export default function ChatInterface({
                   {msg.loading?.stage2 && (
                     <div className="stage-loading">
                       <div className="spinner"></div>
-                      <span>Running Stage 2: Peer rankings...</span>
+                      <span>Fase 2: revisão cruzada das respostas...</span>
                     </div>
                   )}
                   {msg.stage2 && (
@@ -97,11 +97,11 @@ export default function ChatInterface({
                   )}
                   {msg.stage3?.council_incomplete && (
                     <div className="council-incomplete" role="status">
-                      <strong>Council incompleto:</strong>{' '}
+                      <strong>Conselho incompleto:</strong>{' '}
                       {msg.stage1?.length
-                        ? `só respondeu ${msg.stage1.length} modelo, por isso não houve avaliação entre pares nem síntese do Chairman.`
-                        : 'nenhum modelo respondeu.'}{' '}
-                      Os modelos gratuitos estão sobrecarregados; tente de novo dentro de alguns minutos.
+                        ? `só respondeu ${msg.stage1.length} conselheiro, por isso não houve revisão cruzada nem veredicto do Chairman.`
+                        : 'nenhum conselheiro respondeu.'}{' '}
+                      Os modelos gratuitos estão sobrecarregados; tenta de novo dentro de alguns minutos.
                     </div>
                   )}
 
@@ -109,7 +109,7 @@ export default function ChatInterface({
                   {msg.loading?.stage3 && (
                     <div className="stage-loading">
                       <div className="spinner"></div>
-                      <span>Running Stage 3: Final synthesis...</span>
+                      <span>Fase 3: o Chairman está a preparar o veredicto...</span>
                     </div>
                   )}
                   {msg.stage3 && <Stage3 finalResponse={msg.stage3} />}
@@ -122,7 +122,7 @@ export default function ChatInterface({
         {isLoading && (
           <div className="loading-indicator">
             <div className="spinner"></div>
-            <span>Consulting the council...</span>
+            <span>A consultar o conselho...</span>
           </div>
         )}
 
@@ -133,7 +133,7 @@ export default function ChatInterface({
         <form className="input-form" onSubmit={handleSubmit}>
           <textarea
             className="message-input"
-            placeholder="Ask your question... (Shift+Enter for new line, Enter to send)"
+            placeholder="Descreve a decisão que tens de tomar e o contexto: o que está em jogo, as opções e o prazo. (Enter para enviar, Shift+Enter para mudar de linha)"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -145,7 +145,7 @@ export default function ChatInterface({
             className="send-button"
             disabled={!input.trim() || isLoading}
           >
-            Send
+            Enviar
           </button>
         </form>
       )}
