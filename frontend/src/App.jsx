@@ -5,7 +5,6 @@ import { api } from './api';
 import './App.css';
 
 const POLL_INTERVAL_MS = 5000;
-const PENDING_TIMEOUT_MS = 5 * 60 * 1000; // after this, assume the run was interrupted
 
 function App() {
   const [conversations, setConversations] = useState([]);
@@ -14,8 +13,6 @@ function App() {
   // Conversation whose answer is streaming in this page (null if none)
   const [loadingConversationId, setLoadingConversationId] = useState(null);
 
-  // Conversation whose pending question passed PENDING_TIMEOUT_MS (null if none)
-  const [timedOutConversationId, setTimedOutConversationId] = useState(null);
 
   const loadConversations = async () => {
     try {
@@ -47,34 +44,21 @@ function App() {
     }
   }, [currentConversationId]);
 
-  // A question without an answer (page reloaded or conversation changed mid-run): the backend
-  // keeps working and saves the answer, so poll our own backend (no OpenRouter requests) until it lands.
-  const lastMessage = currentConversation?.messages.at(-1);
-  const awaitingAnswer = lastMessage?.role === 'user';
-  const askedAt = lastMessage?.created_at; // missing on messages saved before this feature
-  const pendingStatus = !awaitingAnswer
-    ? null
-    : timedOutConversationId === currentConversationId ? 'timeout' : 'waiting';
+  // A question without an answer (page reloaded or conversation changed mid-run). The backend
+  // says whether the council is still running it: if so, poll our own backend (no OpenRouter
+  // requests) until the answer is saved; if not, the run stopped without saving (e.g. restart).
+  const awaitingAnswer = currentConversation?.messages.at(-1)?.role === 'user';
+  const councilRunning = awaitingAnswer && currentConversation.running;
+  const pendingStatus = !awaitingAnswer ? null : councilRunning ? 'waiting' : 'failed';
 
   useEffect(() => {
-    if (!awaitingAnswer) return;
-    const deadline = Date.parse(askedAt) + PENDING_TIMEOUT_MS; // NaN (old message) -> times out at once
-    const tick = () => {
-      if (Date.now() < deadline) {
-        loadConversation(currentConversationId);
-        loadConversations(); // keeps the sidebar's message count in step
-      } else {
-        setTimedOutConversationId(currentConversationId);
-        clearInterval(interval);
-      }
-    };
-    const first = setTimeout(tick, 0);
-    const interval = setInterval(tick, POLL_INTERVAL_MS);
-    return () => {
-      clearTimeout(first);
-      clearInterval(interval);
-    };
-  }, [awaitingAnswer, askedAt, currentConversationId]);
+    if (!councilRunning) return;
+    const interval = setInterval(() => {
+      loadConversation(currentConversationId);
+      loadConversations(); // keeps the sidebar's message count in step
+    }, POLL_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, [councilRunning, currentConversationId]);
 
   const handleNewConversation = async () => {
     try {

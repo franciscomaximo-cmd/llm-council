@@ -26,8 +26,9 @@ Fork do karpathy/llm-council adaptado a **decisões pessoais e de projetos**. Tr
 - Modelos atuais (todos `:free`): Executor = Nemotron 3 Ultra, Contrarian = Ernie 5.5 Flash, Expansionist = Particle-1; reserva = Flint 1.1; Chairman = Nemotron 3 Ultra.
 
 **`openrouter.py`**
-- `query_model()`: um pedido; devolve `{'content', 'reasoning_details'}` ou `None` em caso de falha.
-- Em erro HTTP, regista no log o corpo completo do OpenRouter (`limit_source`, `provider_name`, `Retry-After`...).
+- `query_model()`: um pedido, com limite de 60 s; devolve `{'content', 'reasoning_details'}` ou `None` em caso de falha.
+- Regista no log a hora de início (`-> modelo`) e de fim (`<- modelo ok/FAILED (Ns)`) de cada pedido. Em erro HTTP, junta o corpo completo do OpenRouter (`limit_source`, `provider_name`, `Retry-After`...).
+- Com modelos gratuitos, uma pergunta chegou a demorar 8-9 min (429 + reservas + esperas longas).
 - `query_models_parallel()` já não é usado pelo `council.py`.
 
 **`council.py`**
@@ -39,14 +40,17 @@ Fork do karpathy/llm-council adaptado a **decisões pessoais e de projetos**. Tr
 - `incomplete_council_result()`: com menos de `MIN_COUNCIL_RESPONSES` (2) respostas no Stage 1, salta o Stage 2 e o Chairman; o stage3 fica com a única resposta e `council_incomplete: True`, que é guardado com a conversa.
 - `generate_conversation_title()`: primeiras 6 palavras da pergunta, sem chamada à API (continua `async` porque o `main.py` o usa como tarefa).
 
-**`storage.py`**: JSON em `data/conversations/`. As mensagens do assistente guardam `stage1`, `stage2`, `stage3`; a metadata (`label_to_model`, `aggregate_rankings`) não é guardada.
+**`storage.py`**: JSON em `data/conversations/`. As mensagens do utilizador guardam `created_at` (UTC). As mensagens do assistente guardam `stage1`, `stage2`, `stage3`; a metadata (`label_to_model`, `aggregate_rankings`) não é guardada.
 
-**`main.py`**: FastAPI na **porta 8001**, CORS para 5173 e 3000. O frontend usa o endpoint `/message/stream` (SSE). Quando o council está incompleto, o stream salta os eventos do Stage 2 e envia logo o `stage3_complete`.
+**`main.py`**: FastAPI na **porta 8001**, CORS para 5173 e 3000. O frontend usa o endpoint `/message/stream` (SSE).
+- O conselho corre numa tarefa própria (`run_council`) que envia os eventos ao stream por uma `asyncio.Queue`. Se a ligação cair (F5, mudar de conversa), só o stream é cancelado: a tarefa continua e guarda a resposta.
+- `_running_councils` (memória, por id de conversa) diz que conversas estão em curso; o `GET /api/conversations/{id}` devolve `running: true/false`. Um reinício do backend esvazia-o e pára as execuções.
+- Quando o council está incompleto, o stream salta os eventos do Stage 2 e envia logo o `stage3_complete`.
 
 ## Frontend (`frontend/src/`)
 
 - Interface toda em português de Portugal, tratando o utilizador por "tu".
-- `App.jsx`: estado das conversas e eventos SSE.
+- `App.jsx`: estado das conversas e eventos SSE. Os eventos só atualizam a conversa que os originou. Numa conversa cuja última mensagem é do utilizador: se `running`, mostra "ainda está a trabalhar" e relê a conversa a cada 5 s (só ao backend local); se não, mostra "A resposta não chegou".
 - `ChatInterface.jsx`: mostra as fases e a caixa amarela "Conselho incompleto" (quando `stage3.council_incomplete`). A caixa de texto só aparece em conversas vazias (uma pergunta por conversa).
 - `Stage1.jsx`: separadores por conselheiro (`model` é o nome de apresentação, com o papel).
 - `Stage2.jsx`: avaliações completas, com os rótulos "Resposta X" trocados pelos nomes do lado do cliente, classificação extraída e classificação agregada.
@@ -62,6 +66,7 @@ Fork do karpathy/llm-council adaptado a **decisões pessoais e de projetos**. Tr
 ## Testes
 
 - Não há suite de testes no repositório. Para verificar sem gastar pedidos, faz mocks de `council.query_model` (e de `main.storage` para o endpoint SSE) e usa o `fastapi.testclient`.
+- Para testar cortes de ligação, os mocks instantâneos não chegam: arranca um uvicorn real noutra porta com `council.query_model` substituído por respostas lentas (ex.: 10 s), `OPENROUTER_API_KEY` desativada e `storage.DATA_DIR` numa pasta temporária; faz o pedido de streaming e corta a ligação a meio.
 - Frontend: `npx eslint` e `npx vite build`.
 
 ## Armadilhas

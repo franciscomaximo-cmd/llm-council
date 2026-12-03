@@ -126,7 +126,7 @@ export default function ChatInterface({
             <span>O conselho ainda está a trabalhar nesta pergunta… A resposta aparece aqui quando estiver pronta.</span>
           </div>
         )}
-        {pendingStatus === 'timeout' && (
+        {pendingStatus === 'failed' && (
           <div className="council-incomplete" role="status">
             A resposta não chegou. Cria uma nova conversa para tentar de novo.
           </div>

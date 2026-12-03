@@ -14,8 +14,10 @@ from .council import run_full_council, generate_conversation_title, stage1_colle
 
 app = FastAPI(title="LLM Council API")
 
-# Running council tasks (see send_message_stream)
-_council_tasks = set()
+# Council runs in progress, by conversation id (see send_message_stream). Also keeps a
+# reference to each task so it is not garbage-collected mid-run. In memory: a backend
+# restart empties it, which is right, since the restart also stops the runs.
+_running_councils: Dict[str, asyncio.Task] = {}
 
 # Enable CORS for local development
 app.add_middleware(
@@ -51,6 +53,7 @@ class Conversation(BaseModel):
     created_at: str
     title: str
     messages: List[Dict[str, Any]]
+    running: bool = False  # True while the council is still working on the last question
 
 
 @app.get("/")
@@ -79,7 +82,7 @@ async def get_conversation(conversation_id: str):
     conversation = storage.get_conversation(conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    return conversation
+    return {**conversation, "running": conversation_id in _running_councils}
 
 
 @app.post("/api/conversations/{conversation_id}/message")
@@ -182,9 +185,10 @@ async def send_message_stream(conversation_id: str, request: SendMessageRequest)
         finally:
             await queue.put(None)  # end of stream
 
+    # Registered before the task first runs, so any reader that sees the saved question also sees running=True
     task = asyncio.create_task(run_council())
-    _council_tasks.add(task)  # keep a reference so the task is not garbage-collected mid-run
-    task.add_done_callback(_council_tasks.discard)
+    _running_councils[conversation_id] = task
+    task.add_done_callback(lambda _: _running_councils.pop(conversation_id, None))
 
     async def event_generator():
         while (event := await queue.get()) is not None:

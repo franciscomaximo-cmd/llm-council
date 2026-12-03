@@ -1,14 +1,21 @@
 """OpenRouter API client for making LLM requests."""
 
+import time
+from datetime import datetime
 import httpx
 from typing import List, Dict, Any, Optional
 from .config import OPENROUTER_API_KEY, OPENROUTER_API_URL
 
 
+def _log(msg: str):
+    print(f"[{datetime.now():%H:%M:%S}] {msg}", flush=True)
+
+
 async def query_model(
     model: str,
     messages: List[Dict[str, str]],
-    timeout: float = 120.0
+    # 60 s, not 120: free models that hang this long rarely answer, and each wait adds to the whole run
+    timeout: float = 60.0
 ) -> Optional[Dict[str, Any]]:
     """
     Query a single model via OpenRouter API.
@@ -31,6 +38,8 @@ async def query_model(
         "messages": messages,
     }
 
+    start = time.monotonic()
+    _log(f"-> {model}")
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(
@@ -43,6 +52,7 @@ async def query_model(
             data = response.json()
             message = data['choices'][0]['message']
 
+            _log(f"<- {model} ok ({time.monotonic() - start:.1f}s)")
             return {
                 'content': message.get('content'),
                 'reasoning_details': message.get('reasoning_details')
@@ -50,10 +60,11 @@ async def query_model(
 
     except httpx.HTTPStatusError as e:
         # OpenRouter's JSON body says who imposed the limit (account vs. upstream provider)
-        print(f"Error querying model {model}: {e}\nResponse body: {e.response.text}")
+        _log(f"<- {model} FAILED ({time.monotonic() - start:.1f}s): {e}\nResponse body: {e.response.text}")
         return None
     except Exception as e:
-        print(f"Error querying model {model}: {e}")
+        # repr: a timeout's str() is often empty
+        _log(f"<- {model} FAILED ({time.monotonic() - start:.1f}s): {e!r}")
         return None
 
 
