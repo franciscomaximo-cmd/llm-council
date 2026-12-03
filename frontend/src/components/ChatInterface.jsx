@@ -95,6 +95,15 @@ export default function ChatInterface({
                       aggregateRankings={msg.metadata?.aggregate_rankings}
                     />
                   )}
+                  {msg.stage3?.council_incomplete && (
+                    <div className="council-incomplete" role="status">
+                      <strong>Council incompleto:</strong>{' '}
+                      {msg.stage1?.length
+                        ? `só respondeu ${msg.stage1.length} modelo, por isso não houve avaliação entre pares nem síntese do Chairman.`
+                        : 'nenhum modelo respondeu.'}{' '}
+                      Os modelos gratuitos estão sobrecarregados; tente de novo dentro de alguns minutos.
+                    </div>
+                  )}
 
                   {/* Stage 3 */}
                   {msg.loading?.stage3 && (

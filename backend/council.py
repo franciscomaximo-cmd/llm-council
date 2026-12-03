@@ -11,13 +11,21 @@ def fallback_label(failed_model: str) -> str:
     return f"{FALLBACK_MODEL} [reserva de {failed_model.split('/')[-1]}]"
 
 
+FALLBACK_DELAY_SECONDS = 2  # free providers answered 429 with Retry-After: 1
+
+# Below this many Stage 1 answers there is nothing to compare: skip Stage 2 and the chairman
+MIN_COUNCIL_RESPONSES = 2
+
+
 async def query_council(messages: List[Dict[str, str]]) -> Dict[str, Optional[Dict[str, Any]]]:
     """Query all council models; each failed one is retried once with FALLBACK_MODEL."""
     responses = await query_models_parallel(COUNCIL_MODELS, messages)
     failed = [m for m, r in responses.items() if r is None and m != FALLBACK_MODEL]
-    retries = dict(zip(failed, await asyncio.gather(
-        *(query_model(FALLBACK_MODEL, messages) for m in failed)
-    )))
+    # One at a time, after a pause: parallel fallbacks hit the shared free pool together and all got 429
+    retries = {}
+    for m in failed:
+        await asyncio.sleep(FALLBACK_DELAY_SECONDS)
+        retries[m] = await query_model(FALLBACK_MODEL, messages)
     # Keep the original order; a model whose fallback also failed stays None (skipped by callers)
     return {
         (fallback_label(m) if retries.get(m) else m): (retries.get(m) or r)
@@ -289,6 +297,26 @@ async def generate_conversation_title(user_query: str) -> str:
     return title
 
 
+def incomplete_council_result(stage1_results: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """
+    Stage 3 result to use when Stage 1 has fewer than MIN_COUNCIL_RESPONSES answers, else None.
+    The 'council_incomplete' flag is stored with the message so the UI warning survives a reload.
+    """
+    if len(stage1_results) >= MIN_COUNCIL_RESPONSES:
+        return None
+    if not stage1_results:
+        return {
+            "model": "error",
+            "response": "All models failed to respond. Please try again.",
+            "council_incomplete": True,
+        }
+    return {
+        "model": stage1_results[0]["model"],
+        "response": stage1_results[0]["response"],
+        "council_incomplete": True,
+    }
+
+
 async def run_full_council(user_query: str) -> Tuple[List, List, Dict, Dict]:
     """
     Run the complete 3-stage council process.
@@ -302,12 +330,10 @@ async def run_full_council(user_query: str) -> Tuple[List, List, Dict, Dict]:
     # Stage 1: Collect individual responses
     stage1_results = await stage1_collect_responses(user_query)
 
-    # If no models responded successfully, return error
-    if not stage1_results:
-        return [], [], {
-            "model": "error",
-            "response": "All models failed to respond. Please try again."
-        }, {}
+    # Fewer than 2 answers: no peer review, no synthesis
+    incomplete = incomplete_council_result(stage1_results)
+    if incomplete:
+        return stage1_results, [], incomplete, {}
 
     # Stage 2: Collect rankings
     stage2_results, label_to_model = await stage2_collect_rankings(user_query, stage1_results)

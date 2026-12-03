@@ -85,6 +85,16 @@
   font-style: italic;
 }
 
+.council-incomplete {
+  padding: 16px;
+  margin: 12px 0;
+  background: #fff8e1;
+  border: 1px solid #f0c36d;
+  border-radius: 8px;
+  color: #5c4400;
+  font-size: 14px;
+}
+
 .spinner {
   width: 20px;
   height: 20px;
