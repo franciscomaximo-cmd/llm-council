@@ -96,3 +96,30 @@ body {
   border-left: 4px solid #ddd;
   color: #666;
 }
+
+/* Tables (remark-gfm). display:block + overflow lets wide tables scroll instead of overflowing the card */
+.markdown-content table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0 0 12px 0;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.markdown-content th,
+.markdown-content td {
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  text-align: left;
+  vertical-align: top;
+}
+
+.markdown-content th {
+  background: #f0f4f8;
+  font-weight: 600;
+}
+
+.markdown-content tbody tr:nth-child(even) {
+  background: #fafafa;
+}

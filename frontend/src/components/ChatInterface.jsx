@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import Stage1 from './Stage1';
 import Stage2 from './Stage2';
 import Stage3 from './Stage3';
@@ -65,7 +66,7 @@ export default function ChatInterface({
                   <div className="message-label">Tu</div>
                   <div className="message-content">
                     <div className="markdown-content">
-                      <ReactMarkdown>{msg.content}</ReactMarkdown>
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
                     </div>
                   </div>
                 </div>
@@ -146,7 +147,7 @@ export default function ChatInterface({
         <form className="input-form" onSubmit={handleSubmit}>
           <textarea
             className="message-input"
-            placeholder="Descreve a decisão que tens de tomar e o contexto: o que está em jogo, as opções e o prazo. (Enter para enviar, Shift+Enter para mudar de linha)"
+            placeholder="Descreve a decisão que tens de tomar e dá contexto: o que já existe, as restrições (tempo, dinheiro, pessoas), o que já está decidido, as opções em cima da mesa e o prazo. (Enter para enviar, Shift+Enter para mudar de linha)"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}

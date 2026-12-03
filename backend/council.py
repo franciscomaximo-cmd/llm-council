@@ -25,6 +25,11 @@ Trata a pessoa por "tu". Usa as formas de Portugal, por exemplo:
 - "equipa", não "time"; "ecrã", não "tela"; "telemóvel", não "celular"
 - "utilizador", não "usuário"; "ficheiro", não "arquivo"; "facto", não "fato"
 - "registar", não "registrar"; "contacto", não "contato"; "autocarro", não "ônibus"
+Segue a ortografia do Acordo Ortográfico de 1990, tal como se aplica em Portugal:
+- "projeto", não "projecto"; "fatura", não "factura"; "otimizar", não "optimizar"
+- "teto", não "tecto"; "arquitetura", não "arquitectura"; "ação", não "acção"; "direção", não "direcção"
+- Mantém as consoantes que se pronunciam em Portugal: "facto", "contacto", "receção", "perspetiva".
+Todos os títulos, cabeçalhos e rótulos de tabelas vão em português (ex.: "Riscos", não "Risks"; "Próximos passos", não "Next steps").
 """
 
 
