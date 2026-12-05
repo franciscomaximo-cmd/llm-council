@@ -94,6 +94,8 @@ export default function ChatInterface({
             <div className="export-options">
               <button type="button" onClick={(e) => exportPdf('verdict', e)}>Só o veredicto</button>
               <button type="button" onClick={(e) => exportPdf('full', e)}>Completo</button>
+              {/* Microsoft Print to PDF draws every glyph as vector paths: ~3 MB instead of ~170 KB */}
+              <p className="export-hint">No diálogo, escolhe o destino «Guardar como PDF».</p>
             </div>
           </details>
         )}

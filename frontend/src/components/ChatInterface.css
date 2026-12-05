@@ -150,6 +150,14 @@
   background: #eef5fd;
 }
 
+.export-hint {
+  max-width: 220px;
+  padding: 6px 16px 8px;
+  border-top: 1px solid #eee;
+  color: #777;
+  font-size: 12px;
+}
+
 .spinner {
   width: 20px;
   height: 20px;
