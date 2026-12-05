@@ -211,8 +211,10 @@ class _Tee:
         self.stream, self.log_file = stream, log_file
 
     def write(self, text):
-        self.stream.write(text)
+        # Log file first and flushed at once: closing the backend window kills the process with no cleanup
         self.log_file.write(text)
+        self.log_file.flush()
+        self.stream.write(text)
         return len(text)
 
     def flush(self):
@@ -232,8 +234,8 @@ if __name__ == "__main__":
     log_path = os.getenv("BACKEND_LOG_FILE")
     if log_path:
         os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
-        # Append, line-buffered: earlier runs are kept and nothing is lost if the window is closed
-        log_file = open(log_path, "a", encoding="utf-8", buffering=1)
+        # Append: earlier runs are kept (_Tee flushes every write)
+        log_file = open(log_path, "a", encoding="utf-8")
         log_file.write(f"\n===== Arranque do backend: {datetime.now():%Y-%m-%d %H:%M:%S} =====\n")
         sys.stdout, sys.stderr = _Tee(sys.stdout, log_file), _Tee(sys.stderr, log_file)
 
