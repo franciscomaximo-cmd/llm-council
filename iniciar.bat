@@ -16,6 +16,8 @@ if not exist "frontend\node_modules" (
 
 echo A arrancar o backend (porta 8001) e o frontend (porta 5173)...
 rem "uv run" instala o Python e as dependencias do backend na primeira vez
+rem O backend grava o log tambem em logs\backend.log (acrescenta, nao apaga o anterior)
+set BACKEND_LOG_FILE=logs\backend.log
 start "Conselho - backend" cmd /k "uv run python -m backend.main"
 start "Conselho - frontend" cmd /k "cd frontend && npm run dev"
 

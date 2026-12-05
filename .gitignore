@@ -15,6 +15,9 @@ wheels/
 # Data files
 data/
 
+# Backend logs (iniciar.bat)
+logs/
+
 # Frontend
 frontend/node_modules/
 frontend/dist/

@@ -60,6 +60,7 @@ Fork do karpathy/llm-council adaptado a **decisões pessoais e de projetos**. Tr
 ## Arranque
 
 - `iniciar.bat` (Windows, duplo clique): verifica o uv, o npm e o `.env` (só se existe), instala o `node_modules` se faltar e abre duas janelas mais o browser.
+- O `iniciar.bat` define `BACKEND_LOG_FILE=logs\backend.log`: o `main.py` escreve o log na janela e nesse ficheiro (acrescenta, com uma linha "===== Arranque do backend: data hora =====" em cada arranque). `logs/` está no `.gitignore`. Para analisar tempos e 429, o `ajudante-haiku` lê esse ficheiro.
 - Manual: `uv run python -m backend.main` na raiz e `npm run dev` em `frontend/`. Corre sempre o backend como módulo, a partir da raiz (os imports são relativos).
 - `.python-version` = 3.12.
 

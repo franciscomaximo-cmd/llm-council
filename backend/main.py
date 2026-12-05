@@ -204,6 +204,37 @@ async def send_message_stream(conversation_id: str, request: SendMessageRequest)
     )
 
 
+class _Tee:
+    """Writes to the console and to an open log file (iniciar.bat sets BACKEND_LOG_FILE)."""
+
+    def __init__(self, stream, log_file):
+        self.stream, self.log_file = stream, log_file
+
+    def write(self, text):
+        self.stream.write(text)
+        self.log_file.write(text)
+        return len(text)
+
+    def flush(self):
+        self.stream.flush()
+        self.log_file.flush()
+
+    def isatty(self):
+        return False  # no ANSI colour codes in the log file
+
+
 if __name__ == "__main__":
+    import os
+    import sys
+    from datetime import datetime
     import uvicorn
+
+    log_path = os.getenv("BACKEND_LOG_FILE")
+    if log_path:
+        os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
+        # Append, line-buffered: earlier runs are kept and nothing is lost if the window is closed
+        log_file = open(log_path, "a", encoding="utf-8", buffering=1)
+        log_file.write(f"\n===== Arranque do backend: {datetime.now():%Y-%m-%d %H:%M:%S} =====\n")
+        sys.stdout, sys.stderr = _Tee(sys.stdout, log_file), _Tee(sys.stderr, log_file)
+
     uvicorn.run(app, host="0.0.0.0", port=8001)
