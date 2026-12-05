@@ -55,6 +55,8 @@ Fork do karpathy/llm-council adaptado a **decisões pessoais e de projetos**. Tr
 - `Stage1.jsx`: separadores por conselheiro (`model` é o nome de apresentação, com o papel).
 - `Stage2.jsx`: avaliações completas, com os rótulos "Resposta X" trocados pelos nomes do lado do cliente, classificação extraída e classificação agregada.
 - `Stage3.jsx`: veredicto do Chairman, ou "Única resposta, sem veredicto do Chairman".
+- `councilMetadata.js`: as conversas guardadas não têm `label_to_model` nem `aggregate_rankings`; `rebuildMetadata()` reconstrói-os pela ordem da Fase 1 (a mesma do `zip(labels, stage1_results)` do `council.py`, também com reservas). Se o backend alguma vez baralhar as respostas antes da Fase 2, isto deixa de estar certo.
+- Exportar PDF (`ChatInterface.jsx` + `PrintView.jsx`): menu "Só o veredicto" / "Completo"; o `PrintView` é posto no `body` com `createPortal` e o `@media print` do `index.css` esconde o `#root`. O nome sugerido é o `document.title` (título + data). O rodapé fica no fim do documento: com `position: fixed` tapava os cabeçalhos repetidos das tabelas.
 - Todo o markdown tem de estar dentro de `<div className="markdown-content">`.
 
 ## Arranque

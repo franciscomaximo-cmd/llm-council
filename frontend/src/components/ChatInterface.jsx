@@ -1,10 +1,28 @@
 import { useState, useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import Stage1 from './Stage1';
 import Stage2 from './Stage2';
 import Stage3 from './Stage3';
+import PrintView from './PrintView';
+import { rebuildMetadata } from '../councilMetadata';
 import './ChatInterface.css';
+
+// Live answers carry the backend's metadata; saved ones get it rebuilt from Stage 1 order
+const stage2Metadata = (msg) => msg.metadata ?? rebuildMetadata(msg.stage1, msg.stage2);
+
+// When the question was asked. Older messages have no created_at: fall back to the
+// conversation's, which the backend saves as naive UTC (no offset).
+function questionDate(conversation, question) {
+  return new Date(question.created_at ?? `${conversation.created_at}Z`);
+}
+
+// Chrome suggests the page title as the PDF file name
+function pdfFileName(title, date) {
+  const day = date.toLocaleDateString('sv-SE'); // sv-SE formats as YYYY-MM-DD, in local time
+  return `${title} - ${day}`.replace(/[\\/:*?"<>|]/g, '').trim();
+}
 
 export default function ChatInterface({
   conversation,
@@ -13,6 +31,7 @@ export default function ChatInterface({
   pendingStatus,
 }) {
   const [input, setInput] = useState('');
+  const [printMode, setPrintMode] = useState(null); // 'verdict' | 'full' while printing
   const messagesEndRef = useRef(null);
 
   const scrollToBottom = () => {
@@ -50,9 +69,38 @@ export default function ChatInterface({
     );
   }
 
+  // One question per conversation: export its finished answer (the one with a Stage 3)
+  const answerIndex = conversation.messages.findLastIndex((m) => m.role === 'assistant' && m.stage3);
+  const answer = conversation.messages[answerIndex];
+  const question = conversation.messages[answerIndex - 1];
+  const askedAt = answer && questionDate(conversation, question);
+
+  const exportPdf = (mode, event) => {
+    event.currentTarget.closest('details').open = false;
+    const previousTitle = document.title;
+    document.title = pdfFileName(conversation.title, askedAt);
+    flushSync(() => setPrintMode(mode)); // PrintView must be in the DOM before the print snapshot
+    window.print(); // blocks until the print dialog is closed
+    document.title = previousTitle;
+    setPrintMode(null);
+  };
+
   return (
     <div className="chat-interface">
       <div className="messages-container">
+        {answer && (
+          <details className="export-menu">
+            <summary>Exportar PDF</summary>
+            <div className="export-options">
+              <button type="button" onClick={(e) => exportPdf('verdict', e)}>Só o veredicto</button>
+              <button type="button" onClick={(e) => exportPdf('full', e)}>Completo</button>
+            </div>
+          </details>
+        )}
+        {printMode && (
+          <PrintView question={question.content} answer={answer} askedAt={askedAt} mode={printMode} />
+        )}
+
         {conversation.messages.length === 0 ? (
           <div className="empty-state">
             <h2>Que decisão tens em mãos?</h2>
@@ -93,8 +141,8 @@ export default function ChatInterface({
                   {msg.stage2 && (
                     <Stage2
                       rankings={msg.stage2}
-                      labelToModel={msg.metadata?.label_to_model}
-                      aggregateRankings={msg.metadata?.aggregate_rankings}
+                      labelToModel={stage2Metadata(msg).label_to_model}
+                      aggregateRankings={stage2Metadata(msg).aggregate_rankings}
                     />
                   )}
                   {msg.stage3?.council_incomplete && (

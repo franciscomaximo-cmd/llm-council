@@ -95,6 +95,61 @@
   font-size: 14px;
 }
 
+.export-menu {
+  position: relative;
+  align-self: flex-end;
+  margin-left: auto;
+  width: max-content;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+
+.export-menu summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 6px 12px;
+  border: 1px solid #4a90e2;
+  border-radius: 6px;
+  color: #4a90e2;
+  background: #fff;
+}
+
+.export-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.export-menu[open] summary {
+  background: #eef5fd;
+}
+
+.export-options {
+  position: absolute;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.export-options button {
+  padding: 8px 16px;
+  border: none;
+  background: none;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  font: inherit;
+}
+
+.export-options button:hover,
+.export-options button:focus-visible {
+  background: #eef5fd;
+}
+
 .spinner {
   width: 20px;
   height: 20px;

@@ -123,3 +123,121 @@ body {
 .markdown-content tbody tr:nth-child(even) {
   background: #fafafa;
 }
+
+/* ---------- PDF export (window.print) ---------- */
+.print-view {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 15mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    height: auto;
+  }
+
+  /* Exporting: print only the PrintView (rendered straight into <body>) */
+  body:has(> .print-view) #root {
+    display: none;
+  }
+
+  /* Plain Ctrl+P on the app: at least drop the sidebar and the controls */
+  .sidebar,
+  button,
+  .export-menu,
+  .input-form {
+    display: none !important;
+  }
+
+  .print-view {
+    display: block;
+    color: #000;
+    font-size: 11pt;
+  }
+
+  .print-header {
+    border-bottom: 2px solid #4a90e2;
+    margin-bottom: 16px;
+    padding-bottom: 8px;
+  }
+
+  .print-header h1 {
+    margin: 0 0 4px;
+    font-size: 18pt;
+  }
+
+  .print-header p,
+  .print-note {
+    margin: 2px 0;
+    color: #444;
+    font-size: 9.5pt;
+  }
+
+  /* Direct children only: the models' own markdown headings keep the normal style */
+  .print-section > h2 {
+    margin: 16px 0 8px;
+    font-size: 15pt;
+    color: #1f4e8c;
+  }
+
+  .print-item > h3 {
+    margin: 18px 0 6px;
+    padding: 4px 8px;
+    font-size: 12pt;
+    background: #eef3f9;
+    border-left: 3px solid #4a90e2;
+  }
+
+  .print-view .markdown-content h1,
+  .print-view .markdown-content h2,
+  .print-view .markdown-content h3 {
+    font-size: 11.5pt;
+  }
+
+  .print-page-break {
+    break-before: page;
+  }
+
+  h1, h2, h3, h4 {
+    break-after: avoid;
+  }
+
+  .print-view .markdown-content {
+    padding: 0;
+  }
+
+  /* Tables: full width, no scrolling, rows never split, header repeated on each page */
+  .markdown-content table {
+    display: table;
+    width: 100%;
+    overflow: visible;
+  }
+
+  .markdown-content thead {
+    display: table-header-group;
+  }
+
+  .markdown-content tr {
+    break-inside: avoid;
+  }
+
+  .markdown-content pre {
+    white-space: pre-wrap;
+  }
+
+  /* At the end, not on every page: a position:fixed footer was drawn over the
+     repeated table headers at the top of later pages in Chrome's PDF */
+  .print-footer {
+    margin-top: 24px;
+    padding-top: 8px;
+    border-top: 1px solid #ccc;
+    text-align: center;
+    font-size: 8.5pt;
+    color: #666;
+    break-inside: avoid;
+  }
+}
