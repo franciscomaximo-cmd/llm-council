@@ -23,10 +23,11 @@ function App() {
     }
   };
 
-  const loadConversation = async (id) => {
+  // isActive: false once the user has moved to another conversation, so a late reply is dropped
+  const loadConversation = async (id, isActive = () => true) => {
     try {
       const conv = await api.getConversation(id);
-      setCurrentConversation(conv);
+      if (isActive()) setCurrentConversation(conv);
     } catch (error) {
       console.error('Failed to load conversation:', error);
     }
@@ -39,10 +40,14 @@ function App() {
 
   // Load conversation details when selected
   useEffect(() => {
-    if (currentConversationId) {
-      loadConversation(currentConversationId);
-    }
+    if (!currentConversationId) return;
+    let active = true;
+    loadConversation(currentConversationId, () => active);
+    return () => { active = false; };
   }, [currentConversationId]);
+
+  // Until the selected conversation arrives, show a loading state instead of the previous one
+  const conversationLoading = currentConversationId !== null && currentConversation?.id !== currentConversationId;
 
   // A question without an answer (page reloaded or conversation changed mid-run). The backend
   // says whether the council is still running it: if so, poll our own backend (no OpenRouter
@@ -53,11 +58,12 @@ function App() {
 
   useEffect(() => {
     if (!councilRunning) return;
+    let active = true;
     const interval = setInterval(() => {
-      loadConversation(currentConversationId);
+      loadConversation(currentConversationId, () => active);
       loadConversations(); // keeps the sidebar's message count in step
     }, POLL_INTERVAL_MS);
-    return () => clearInterval(interval);
+    return () => { active = false; clearInterval(interval); };
   }, [councilRunning, currentConversationId]);
 
   const handleNewConversation = async () => {
@@ -207,7 +213,8 @@ function App() {
         onNewConversation={handleNewConversation}
       />
       <ChatInterface
-        conversation={currentConversation}
+        conversation={conversationLoading ? null : currentConversation}
+        conversationLoading={conversationLoading}
         onSendMessage={handleSendMessage}
         isLoading={loadingConversationId === currentConversationId}
         pendingStatus={pendingStatus}

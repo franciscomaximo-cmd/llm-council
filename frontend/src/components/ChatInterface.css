@@ -1,5 +1,8 @@
 .chat-interface {
   flex: 1;
+  /* Without this a flex item never shrinks below its widest content: long code blocks or
+     tables widened the page and pushed the sidebar off screen. Now they scroll in their card. */
+  min-width: 0;
   display: flex;
   flex-direction: column;
   height: 100vh;

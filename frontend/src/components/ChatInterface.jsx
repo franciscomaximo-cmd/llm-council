@@ -26,21 +26,26 @@ function pdfFileName(title, date) {
 
 export default function ChatInterface({
   conversation,
+  conversationLoading,
   onSendMessage,
   isLoading,
   pendingStatus,
 }) {
   const [input, setInput] = useState('');
   const [printMode, setPrintMode] = useState(null); // 'verdict' | 'full' while printing
-  const messagesEndRef = useRef(null);
+  const messagesRef = useRef(null);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
+  // A conversation opens at the top
   useEffect(() => {
-    scrollToBottom();
-  }, [conversation]);
+    if (messagesRef.current) messagesRef.current.scrollTop = 0;
+  }, [conversation?.id]);
+
+  // Follow the answer to the bottom only while it is streaming in. Scrolls the container
+  // itself: scrollIntoView also scrolled the page sideways and hid the sidebar.
+  useEffect(() => {
+    const el = messagesRef.current;
+    if (isLoading && el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }, [conversation, isLoading]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -57,6 +62,17 @@ export default function ChatInterface({
       handleSubmit(e);
     }
   };
+
+  if (conversationLoading) {
+    return (
+      <div className="chat-interface">
+        <div className="loading-indicator" role="status">
+          <div className="spinner"></div>
+          <span>A abrir a conversa...</span>
+        </div>
+      </div>
+    );
+  }
 
   if (!conversation) {
     return (
@@ -87,7 +103,7 @@ export default function ChatInterface({
 
   return (
     <div className="chat-interface">
-      <div className="messages-container">
+      <div className="messages-container" ref={messagesRef}>
         {answer && (
           <details className="export-menu">
             <summary>Exportar PDF</summary>
@@ -189,8 +205,6 @@ export default function ChatInterface({
             <span>A consultar o conselho...</span>
           </div>
         )}
-
-        <div ref={messagesEndRef} />
       </div>
 
       {conversation.messages.length === 0 && (

@@ -50,7 +50,8 @@ Fork do karpathy/llm-council adaptado a **decisões pessoais e de projetos**. Tr
 ## Frontend (`frontend/src/`)
 
 - Interface toda em português de Portugal, tratando o utilizador por "tu".
-- `App.jsx`: estado das conversas e eventos SSE. Os eventos só atualizam a conversa que os originou. Numa conversa cuja última mensagem é do utilizador: se `running`, mostra "ainda está a trabalhar" e relê a conversa a cada 5 s (só ao backend local); se não, mostra "A resposta não chegou".
+- `App.jsx`: estado das conversas e eventos SSE. Os eventos só atualizam a conversa que os originou. Numa conversa cuja última mensagem é do utilizador: se `running`, mostra "ainda está a trabalhar" e relê a conversa a cada 5 s (só ao backend local); se não, mostra "A resposta não chegou". Ao mudar de conversa, mostra "A abrir a conversa..." até chegar a nova (`conversationLoading`), e respostas atrasadas de uma conversa já abandonada são ignoradas (`isActive`).
+- Scroll: a conversa abre no topo; só desliza para o fim enquanto chega uma resposta em streaming. O `.chat-interface` precisa de `min-width: 0` (e a `.sidebar` de `flex-shrink: 0`): sem isso, blocos de código ou tabelas largas alargavam a página e escondiam a barra lateral.
 - `ChatInterface.jsx`: mostra as fases e a caixa amarela "Conselho incompleto" (quando `stage3.council_incomplete`). A caixa de texto só aparece em conversas vazias (uma pergunta por conversa).
 - `Stage1.jsx`: separadores por conselheiro (`model` é o nome de apresentação, com o papel).
 - `Stage2.jsx`: avaliações completas, com os rótulos "Resposta X" trocados pelos nomes do lado do cliente, classificação extraída e classificação agregada.
